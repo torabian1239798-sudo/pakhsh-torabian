@@ -114,4 +114,69 @@ backup=function(){const keys=['products','customers','orders','stockMoves','paym
 const oldRestore=restore;
 restore=function(){let f=$('#bf').files[0];if(!f)return alert('فایل را انتخاب کنید');let r=new FileReader();r.onload=()=>{try{let raw=JSON.parse(r.result),d=raw.data||raw;Object.entries(d).forEach(([k,v])=>{if(Array.isArray(v))put(k,v)});alert('اطلاعات بازیابی شد');home()}catch(e){alert('فایل پشتیبان معتبر نیست')}};r.readAsText(f)};
 </script>
+<script id="torabian-v3">
+/* Version 3: local access, user administration, dashboard search and editable master data */
+const v3OpenMod=openMod;
+let v3CrudEditing=null;
+function v3AuthScreen(){
+ const users=get('appUsers'),app=$('#app');
+ title('ورود به پخش ترابیان');
+ if(!users.length){
+  app.innerHTML='<section class="hero"><span class="eyebrow">راه‌اندازی اولیه</span><strong>پخش ترابیان</strong><span>ساخت حساب مدیر روی همین دستگاه</span></section><div class="panel"><h2>ایجاد حساب مدیر</h2><form id="v3setup"><div class="field"><label>نام و نام خانوادگی</label><input name="name" required></div><div class="field"><label>نام کاربری</label><input name="username" autocomplete="username" required></div><div class="field"><label>رمز ورود عددی</label><input name="pin" type="password" inputmode="numeric" minlength="4" required></div><button class="btn">ساخت حساب مدیر</button></form><p class="muted">حساب در حافظه همین دستگاه ذخیره می‌شود. برای حفاظت از اطلاعات، فایل پشتیبان تهیه کنید.</p></div>';
+  $('#v3setup').onsubmit=e=>{e.preventDefault();let d=Object.fromEntries(new FormData(e.target));put('appUsers',[{id:id(),name:d.name,username:d.username,pin:d.pin,role:'مدیر'}]);put('appSession',get('appUsers')[0]);v3AuthScreen()};
+ }else{
+  app.innerHTML='<section class="hero"><span class="eyebrow">سامانه مدیریت پخش</span><strong>پخش ترابیان</strong><span>ورود به پنل مدیریت و عملیات</span></section><div class="panel"><h2>ورود به حساب</h2><form id="v3login"><div class="field"><label>نام کاربری</label><input name="username" autocomplete="username" required></div><div class="field"><label>رمز ورود</label><input name="pin" type="password" inputmode="numeric" autocomplete="current-password" required></div><button class="btn">ورود</button></form><p class="muted">حساب‌ها روی همین دستگاه نگهداری می‌شوند.</p></div>';
+  $('#v3login').onsubmit=e=>{e.preventDefault();let d=Object.fromEntries(new FormData(e.target)),u=users.find(x=>x.username===d.username&&x.pin===d.pin);if(!u)return alert('نام کاربری یا رمز ورود نادرست است.');put('appSession',u);home()};
+ }
+}
+function v3Session(){return JSON.parse(localStorage.getItem('appSession')||'null')}
+function logout(){localStorage.removeItem('appSession');v3AuthScreen()}
+function v3Users(){
+ const current=v3Session();if(!current||current.role!=='مدیر'){alert('دسترسی فقط برای مدیر فعال است.');return home()}
+ const users=get('appUsers');
+ $('#content').innerHTML='<div class="panel"><h2>افزودن کاربر</h2><form id="v3user"><div class="field"><label>نام و نام خانوادگی</label><input name="name" required></div><div class="field"><label>نام کاربری</label><input name="username" required></div><div class="field"><label>رمز ورود</label><input name="pin" type="password" minlength="4" required></div><div class="field"><label>سطح دسترسی</label><select name="role"><option>کارمند</option><option>مدیر</option></select></div><button class="btn">ثبت کاربر</button></form></div><div class="panel"><h2>کاربران ثبت‌شده</h2><div class="list">'+users.map(u=>'<div class="item"><div><b>'+esc(u.name)+'</b><small>'+esc(u.username)+' | '+esc(u.role)+'</small></div><button class="btn danger tiny" onclick="v3DeleteUser('+u.id+')">حذف</button></div>').join('')+'</div></div><p class="muted">مدیریت کاربران در این نسخه محلی و مخصوص همین دستگاه است؛ حساب آنلاین و همگام‌سازی ابری فعال نیست.</p>';
+ $('#v3user').onsubmit=e=>{e.preventDefault();let d=Object.fromEntries(new FormData(e.target)),a=get('appUsers');if(a.some(u=>u.username===d.username))return alert('این نام کاربری قبلاً ثبت شده است.');a.push({...d,id:id()});put('appUsers',a);v3Users()};
+}
+function v3DeleteUser(uid){let me=v3Session(),a=get('appUsers');if(me?.id===uid)return alert('حساب مدیرِ واردشده را نمی‌توان حذف کرد.');if(!confirm('این کاربر حذف شود؟'))return;put('appUsers',a.filter(u=>u.id!==uid));v3Users()}
+function v3Search(){
+ const q=$('#v3search')?.value?.trim().toLowerCase()||'',out=$('#v3results');if(!out)return;
+ if(!q){out.innerHTML='<div class="empty">نام فروشگاه، محصول یا شماره تماس را جستجو کنید.</div>';return}
+ const defs=[['customers','فروشگاه‌ها','customers',['name','phone','address']],['products','محصولات','products',['name','brand','size']],['salesV2','سفارش‌ها','salesPro',['customer','product','method']],['orders','سفارش‌ها','orders',['customer','product']],['checks','چک‌ها','checks',['number','customer','bank']],['purchases','خریدهای شرکت','purchases',['company','note']]];
+ let hits=[];defs.forEach(([key,label,mod,fields])=>get(key).forEach(x=>{if(fields.some(f=>String(x[f]||'').toLowerCase().includes(q)))hits.push({key,label,mod,x})}));
+ out.innerHTML=hits.slice(0,30).map(h=>'<div class="item"><div><b>'+esc(h.x.name||h.x.customer||h.x.product||h.x.company||h.x.number||h.label)+'</b><small>'+esc(h.label)+' | '+esc(h.x.phone||h.x.brand||h.x.method||h.x.dateFa||h.x.date||'')+'</small></div><button class="btn secondary tiny" onclick="openMod(\''+h.mod+'\')">باز کردن</button></div>').join('')||'<div class="empty">موردی پیدا نشد.</div>';
+}
+const v3BaseHome=home;
+home=function(){
+ if(!v3Session())return v3AuthScreen();
+ v3BaseHome();
+ const s=v3Session();
+ $('#app').insertAdjacentHTML('beforeend','<div class="panel"><div class="row" style="display:flex;justify-content:space-between;align-items:center"><b>جستجوی سریع</b><span class="pill">'+esc(s.name)+' · '+esc(s.role)+'</span></div><div class="field"><input id="v3search" placeholder="جستجوی فروشگاه، محصول، سفارش..." oninput="v3Search()"></div><div id="v3results"><div class="empty">نام فروشگاه، محصول یا شماره تماس را جستجو کنید.</div></div><div class="actions"><button class="btn secondary" onclick="logout()">خروج از حساب</button></div></div>');
+};
+simpleCrud=function(key,fields,heading,display,sub){
+ let a=get(key);
+ $('#content').innerHTML='<div class="panel"><h2>'+esc(heading)+'</h2><form id="frm">'+formFields(fields)+'<button class="btn">'+(v3CrudEditing?'ذخیره ویرایش':'ثبت اطلاعات')+'</button><button type="button" class="btn secondary" onclick="v3CancelEdit()">پاک‌کردن فرم</button></form></div><div class="panel"><h2>فهرست ('+a.length+')</h2><div class="field"><input id="v3filter" placeholder="جستجو در فهرست..." oninput="v3FilterList()"></div><div class="list" id="rows"></div></div>';
+ if(v3CrudEditing&&v3CrudEditing.key===key){let x=a.find(z=>z.id===v3CrudEditing.id);if(x)fields.forEach(f=>{let el=$('#frm').elements.namedItem(f[0]);if(el)el.value=x[f[0]]??''})}
+ $('#frm').onsubmit=e=>{e.preventDefault();let d=Object.fromEntries(new FormData(e.target)),rows=get(key);if(v3CrudEditing&&v3CrudEditing.key===key){rows=rows.map(x=>x.id===v3CrudEditing.id?{...x,...d,id:x.id}:x);v3CrudEditing=null}else{d.id=id();rows.unshift(d)}put(key,rows);simpleCrud(key,fields,heading,display,sub)};
+ window._v3Crud={key,fields,heading,display,sub};
+ v3FilterList();
+};
+function v3FilterList(){
+ const cfg=window._v3Crud;if(!cfg)return;let q=($('#v3filter')?.value||'').toLowerCase(),a=get(cfg.key).filter(x=>!q||Object.values(x).some(v=>String(v??'').toLowerCase().includes(q)));
+ $('#rows').innerHTML=a.map(x=>'<div class="item"><div><b>'+esc(cfg.display(x))+'</b><small>'+esc(cfg.sub(x))+'</small></div><div class="actions"><button class="btn secondary tiny" onclick="v3EditRecord(\''+cfg.key+'\','+x.id+')">ویرایش</button><button class="btn danger tiny" onclick="v3DeleteRecord(\''+cfg.key+'\','+x.id+')">حذف</button></div></div>').join('')||'<div class="empty">اطلاعاتی ثبت نشده است.</div>';
+}
+function v3EditRecord(key,uid){let cfg=window._v3Crud;if(!cfg||cfg.key!==key)return;v3CrudEditing={key,id:uid};simpleCrud(key,cfg.fields,cfg.heading,cfg.display,cfg.sub);window.scrollTo({top:0,behavior:'smooth'})}
+function v3DeleteRecord(key,uid){if(!confirm('این اطلاعات حذف شود؟'))return;put(key,get(key).filter(x=>x.id!==uid));let c=window._v3Crud;if(c&&c.key===key)simpleCrud(key,c.fields,c.heading,c.display,c.sub)}
+function v3CancelEdit(){v3CrudEditing=null;let c=window._v3Crud;if(c)simpleCrud(c.key,c.fields,c.heading,c.display,c.sub)}
+mods.push(['👥','مدیریت کاربران','users']);
+titles.users='مدیریت کاربران';
+openMod=function(k){
+ if(!v3Session())return v3AuthScreen();
+ if(k==='users'){title(titles.users);$('#app').innerHTML='<button class="back" onclick="home()">→ بازگشت به خانه</button><section id="content"></section>';return v3Users()}
+ if(v3Session().role!=='مدیر'&&['settings'].includes(k)){alert('دسترسی فقط برای مدیر فعال است.');return home()}
+ return v3OpenMod(k);
+};
+const v3OldAbout=about;
+about=function(){alert('پخش ترابیان | نسخه اندروید | اطلاعات این نسخه روی همین دستگاه ذخیره می‌شود. برای انتقال اطلاعات از بخش تنظیمات فایل پشتیبان بگیرید.')};
+if(v3Session())home();else v3AuthScreen();
+</script>
 </body></html>
